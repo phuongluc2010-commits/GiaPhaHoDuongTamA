@@ -721,6 +721,19 @@
       width:100%; height:100%; min-width:0; min-height:0;
       -webkit-text-size-adjust:none; text-size-adjust:none;
     }
+    /* A separate clear control stays visible beside the magnifier on iOS. */
+    .family-search.expanded input { padding-right:104px; }
+    #familySearch::-webkit-search-cancel-button { -webkit-appearance:none; appearance:none; display:none; }
+    .search-clear {
+      position:absolute; z-index:2; top:2px; right:52px;
+      display:flex; align-items:center; justify-content:center;
+      width:44px; height:44px; min-width:44px; min-height:44px;
+      padding:0; margin:0; border:0; border-radius:50%;
+      appearance:none; -webkit-appearance:none; background:transparent;
+      color:#692126; line-height:0; cursor:pointer;
+    }
+    .search-clear[hidden],.family-search:not(.expanded) .search-clear { display:none; }
+    .search-clear svg { display:block; flex:none; width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
     .viewer-warning { margin:16px; padding:16px; border:1px solid #e4b84f; border-radius:8px; color:#fff3ce; font:16px/1.5 Arial,sans-serif; }
   </style>
 </head>
@@ -746,6 +759,7 @@
   </header>
   <div class="family-search" id="familySearchBox">
     <input id="familySearch" type="search" autocomplete="off" role="combobox" aria-label="Tìm người trong gia phả" aria-autocomplete="list" aria-controls="familySuggestions" aria-expanded="false" placeholder="Nhập tên cần tìm...">
+    <button class="search-clear" id="familySearchClear" type="button" aria-label="X&#243;a n&#7897;i dung t&#236;m ki&#7871;m" title="X&#243;a n&#7897;i dung t&#236;m ki&#7871;m" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     <button class="search-toggle" id="searchToggle" type="button" aria-label="Mở tìm kiếm" title="Tìm người">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
     </button>
@@ -979,6 +993,8 @@ document.getElementById('profileClose').onclick=closeProfile;
 profileModal.addEventListener('click',event=>{if(event.target===profileModal)closeProfile()});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'){if(document.getElementById('kinshipModal').classList.contains('open'))closeKinship();else closeProfile()}});
 const familySearch=document.getElementById('familySearch');
+const familySearchClear=document.getElementById('familySearchClear');
+function syncSearchClear() { familySearchClear.hidden=familySearch.value.length===0; }
 const familySuggestions=document.getElementById('familySuggestions');
 function normalizeName(value)  {
   return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLocaleLowerCase('vi').trim()
@@ -992,14 +1008,34 @@ function searchablePeople()  {
   return people
 }
 function renderSuggestions()  {
+  syncSearchClear();
   let term=normalizeName(familySearch.value);
-  if(!term){familySuggestions.hidden=true;familySearch.setAttribute('aria-expanded','false');return}
+  if(!term){familySuggestions.replaceChildren();familySuggestions.hidden=true;familySearch.setAttribute('aria-expanded','false');return}
   let matches=searchablePeople().filter(person=>normalizeName(person.name).includes(term)).slice(0,10);
   familySuggestions.innerHTML=matches.length?matches.map(person=>`<button class="suggestion" type="button" role="option" data-id="${esc(person.id)}" data-spouse="${person.spouse}">${person.photo?`<img src="${esc(person.photo)}" alt="">`:`<span class="suggestion-initial"></span>`}<span>${esc(person.name)} (đời ${esc(person.generation)})</span></button>`).join(''):'<div class="suggestion-empty">Không tìm thấy người này.</div>';
   familySuggestions.hidden=false;
   familySearch.setAttribute('aria-expanded','true')
 }
+// Keep the selected person centered while the mobile keyboard finishes closing.
+let searchFocusJob=null;
+function cancelSearchFocus() {
+  if(!searchFocusJob)return;
+  clearTimeout(searchFocusJob.timer);
+  for(const timer of searchFocusJob.settleTimers)clearTimeout(timer);
+  searchFocusJob=null;
+}
+function scheduleSearchFocus() {
+  const job=searchFocusJob;
+  if(!job||Date.now()>job.expires)return;
+  clearTimeout(job.timer);
+  job.timer=setTimeout(()=>{if(searchFocusJob===job)job.focus()},90);
+}
+window.visualViewport?.addEventListener('resize',scheduleSearchFocus);
+window.visualViewport?.addEventListener('scroll',scheduleSearchFocus);
+window.addEventListener('resize',scheduleSearchFocus);
 function goToPerson(id,isSpouse,name)  {
+  cancelSearchFocus();
+  fitActive=false;
   expandDaughterAncestors(id);
   refreshChartDaughterVisibility();
   let selector=isSpouse?`[data-spouse-of="${CSS.escape(id)}"]`:`[data-person-id="${CSS.escape(id)}"]`;
@@ -1028,34 +1064,60 @@ function goToPerson(id,isSpouse,name)  {
     bounds=bounds?{left:Math.min(bounds.left,rect.left),right:Math.max(bounds.right,rect.right),top:Math.min(bounds.top,rect.top),bottom:Math.max(bounds.bottom,rect.bottom)}:{left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom}
   }
   if(!bounds)return;
-  let canvasStyle=getComputedStyle(canvas);
-  let contextWidth=bounds.right-bounds.left+56,contextHeight=bounds.bottom-bounds.top+80;
-  let availableWidth=canvas.clientWidth-parseFloat(canvasStyle.paddingLeft)-parseFloat(canvasStyle.paddingRight);
-  let availableHeight=canvas.clientHeight-80;
-  scale=Math.min(1.8,availableWidth/contextWidth,availableHeight/contextHeight);
-  applyTreeScale(tree,scale);
-  drawLinks();
-  fitActive=false;
-  requestAnimationFrame(()=>  {
+  const contextWidth=bounds.right-bounds.left+56;
+  const contextHeight=bounds.bottom-bounds.top+80;
+  const job={timer:0,settleTimers:[],expires:Date.now()+1500,focus:null};
+  job.focus=()=> {
+    if(searchFocusJob!==job||!card.isConnected)return;
+    updateCanvasViewport();
+    const canvasStyle=getComputedStyle(canvas);
+    const availableWidth=Math.max(1,canvas.clientWidth-parseFloat(canvasStyle.paddingLeft)-parseFloat(canvasStyle.paddingRight));
+    const availableHeight=Math.max(1,canvas.clientHeight-28);
+    const contextScale=Math.min(availableWidth/contextWidth,availableHeight/contextHeight);
+    // Keep the selected name readable when a large family would shrink the context too far.
+    const readableScale=Math.min(availableWidth*.7/card.offsetWidth,availableHeight*.38/card.offsetHeight);
+    scale=Math.max(.0001,Math.min(1.8,Math.max(contextScale,readableScale)));
+    applyTreeScale(tree,scale);
     const cardRect=card.getBoundingClientRect();
     const canvasRect=canvas.getBoundingClientRect();
     const targetLeft=canvas.scrollLeft+cardRect.left+cardRect.width/2-canvasRect.left-canvas.clientWidth/2;
     const targetTop=canvas.scrollTop+cardRect.top+cardRect.height/2-canvasRect.top-canvas.clientHeight/2;
     canvas.scrollTo({left:Math.max(0,targetLeft),top:Math.max(0,targetTop),behavior:'auto'});
     syncTreeScrollbar();
-  });
+  };
+  searchFocusJob=job;
+  job.focus();
+  // Fallback for browsers that deliver their final keyboard resize late.
+  for(const delay of [350,700])job.settleTimers.push(setTimeout(()=>{if(searchFocusJob===job)job.focus()},delay));
+  job.settleTimers.push(setTimeout(()=>{if(searchFocusJob===job)cancelSearchFocus()},1500));
   card.classList.remove('highlighted');
   void card.offsetWidth;
   card.classList.add('highlighted');
   setTimeout(()=>card.classList.remove('highlighted'),3600)
 }
 familySearch.addEventListener('input',renderSuggestions);
+familySearchClear.addEventListener('pointerdown',event=>event.preventDefault());
+familySearchClear.addEventListener('mousedown',event=>event.preventDefault());
+familySearchClear.addEventListener('click',()=> {
+  cancelSearchFocus();
+  familySearch.value='';
+  familySearch.dispatchEvent(new Event('input',{bubbles:true}));
+  familySearch.focus();
+});
 const familySearchBox=document.getElementById('familySearchBox');
 const searchToggle=document.getElementById('searchToggle');
 searchToggle.addEventListener('click',()=>  {
   let expanded=familySearchBox.classList.toggle('expanded');
   searchToggle.setAttribute('aria-label',expanded?'Đóng tìm kiếm':'Mở tìm kiếm');
-  if(expanded)familySearch.focus();
+  if(expanded) {
+    cancelSearchFocus();
+    familySearch.value='';
+    syncSearchClear();
+    familySuggestions.replaceChildren();
+    familySuggestions.hidden=true;
+    familySearch.setAttribute('aria-expanded','false');
+    familySearch.focus();
+  }
   else {familySearch.blur();familySuggestions.hidden=true;familySearch.setAttribute('aria-expanded','false')}
 });
 familySearch.addEventListener('keydown',event=>  {
@@ -1551,6 +1613,7 @@ let scale=1;
 let fitActive=true;
 let fitMode='all';
 function fitTree(mode=fitMode)  {
+  cancelSearchFocus();
   let tree=document.querySelector('.tree'),canvas=document.querySelector('.canvas');
   if(!tree||!canvas)return;
   updateCanvasViewport();
@@ -1604,6 +1667,7 @@ function fitTree(mode=fitMode)  {
 document.getElementById('fit').onclick=()=>fitTree('all');
 document.addEventListener('wheel',event=>  {
   if(!event.ctrlKey)return;
+  cancelSearchFocus();
   let tree=document.querySelector('.tree');
   if(!tree||!canvas)return;
   event.preventDefault();
@@ -1711,6 +1775,7 @@ function startDiagramPan(x,y,kind,id=null) {
 function moveDiagramPan(x,y,event) {
   if(!diagramPan)return;
   if(!diagramPan.moved&&Math.hypot(x-diagramPan.x,y-diagramPan.y)<6)return;
+  cancelSearchFocus();
   diagramPan.moved=true;
   fitActive=false;
   canvas.classList.add('dragging','gesture-active');
@@ -1723,6 +1788,7 @@ function beginTouchGesture(touches) {
   stopDiagramPan();
   pinchState=null;
   if(touches.length>=2) {
+    cancelSearchFocus();
     const first=touches[0],second=touches[1];
     const midpoint=touchMidpoint(first,second);
     const box=document.querySelector('.tree').getBoundingClientRect();
