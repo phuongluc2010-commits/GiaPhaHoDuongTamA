@@ -1019,10 +1019,16 @@ function searchablePeople()  {
   }
   return people
 }
+function normalizeSearchText(value) {
+  return String(value||'').normalize('NFC').toLocaleLowerCase('vi').trim().replace(/\s+/g,' ');
+}
 function findPeople(term) {
+  const withoutAccents=normalizeName(term);
+  const matchAccents=term!==withoutAccents;
   const exact=[],prefix=[],partial=[];
   for(const person of searchablePeople()) {
-    const name=normalizeName(person.name).replace(/\s+/g,' ');
+    const searchText=normalizeSearchText(person.name);
+    const name=matchAccents?searchText:normalizeName(searchText);
     if(name===term)exact.push(person);
     else if(name.startsWith(term))prefix.push(person);
     else if(name.includes(term))partial.push(person);
@@ -1031,7 +1037,7 @@ function findPeople(term) {
 }
 function renderSuggestions()  {
   syncSearchClear();
-  let term=normalizeName(familySearch.value).replace(/\s+/g,' ');
+  let term=normalizeSearchText(familySearch.value);
   if(!term){familySuggestions.replaceChildren();familySuggestions.hidden=true;familySearch.setAttribute('aria-expanded','false');return}
   let matches=findPeople(term);
   familySuggestions.innerHTML=matches.length?matches.map(person=>`<button class="suggestion" type="button" role="option" data-id="${esc(person.id)}" data-spouse="${person.spouse}">${person.photo?`<img loading="lazy" src="${esc(person.photo)}" alt="">`:`<span class="suggestion-initial"></span>`}<span>${esc(person.name)} (đời ${esc(person.generation)})</span></button>`).join(''):'<div class="suggestion-empty">Không tìm thấy người này.</div>';
@@ -1321,7 +1327,7 @@ function setupKinshipSearch(slot)  {
   let onSearchChange=()=>  {
     kinshipSelections[slot]=null;
     updateKinshipResult();
-    let term=normalizeName(input.value).replace(/\s+/g,' ');
+    let term=normalizeSearchText(input.value);
     if(!term){options.hidden=true;return}
     let matches=findPeople(term);
     options.innerHTML=matches.length?matches.map(person=>`<button class="kinship-option" type="button" data-id="${esc(person.id)}" data-spouse="${person.spouse}">${person.photo?`<img loading="lazy" src="${esc(person.photo)}" alt="">`:`<span class="suggestion-initial"></span>`}<span>${esc(person.name)} (đời ${esc(person.generation)})</span></button>`).join(''):'<div class="suggestion-empty">Không tìm thấy người này.</div>';
