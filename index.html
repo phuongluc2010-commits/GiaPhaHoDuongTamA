@@ -736,6 +736,14 @@
       -webkit-overflow-scrolling:touch;
     }
     .canvas::-webkit-scrollbar { display:none!important; width:0!important; height:0!important; }
+    html,body,* {
+      scrollbar-width:none!important;
+      -ms-overflow-style:none!important;
+    }
+    html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar {
+      display:none!important;width:0!important;height:0!important;background:transparent!important;
+    }
+    html,body { scrollbar-gutter:auto!important; }
     .viewer-warning { margin:16px; padding:16px; border:1px solid #e4b84f; border-radius:8px; color:#fff3ce; font:16px/1.5 Arial,sans-serif; }
   </style>
 </head>
