@@ -689,6 +689,9 @@
     /* Keep SVG and scrolling consistent across Safari, Chrome and Firefox. */
     .tree-stage { position:relative; margin-inline:auto; overflow:hidden; }
     .tree-stage > .tree { position:absolute; top:0; left:0; margin:0; transform-origin:0 0; }
+    .family-search.expanded { z-index:9; }
+    .family-search.expanded ~ .kinship-trigger,
+    .family-search.expanded ~ .fit-trigger { visibility:hidden; }
     /* Keep fixed UI inside the visible viewport above the iOS keyboard. */
     .family-search.keyboard-visible {
       top:var(--search-visible-top)!important; left:var(--search-visible-left)!important;
@@ -802,7 +805,7 @@
       <p class="kinship-note">Vai vế mang tính tham khảo; cách gọi có thể tùy theo quy ước riêng của gia đình.</p>
     </section>
   </div>
-  <footer class="footer"></div>
+  <footer class="footer">
     <span>Gia phả họ Dương · Lưu truyền cội nguồn, kết nối các thế hệ</span>
   </footer>
   <script>
@@ -1016,12 +1019,22 @@ function searchablePeople()  {
   }
   return people
 }
+function findPeople(term) {
+  const exact=[],prefix=[],partial=[];
+  for(const person of searchablePeople()) {
+    const name=normalizeName(person.name).replace(/\s+/g,' ');
+    if(name===term)exact.push(person);
+    else if(name.startsWith(term))prefix.push(person);
+    else if(name.includes(term))partial.push(person);
+  }
+  return [...exact,...prefix,...partial];
+}
 function renderSuggestions()  {
   syncSearchClear();
-  let term=normalizeName(familySearch.value);
+  let term=normalizeName(familySearch.value).replace(/\s+/g,' ');
   if(!term){familySuggestions.replaceChildren();familySuggestions.hidden=true;familySearch.setAttribute('aria-expanded','false');return}
-  let matches=searchablePeople().filter(person=>normalizeName(person.name).includes(term)).slice(0,10);
-  familySuggestions.innerHTML=matches.length?matches.map(person=>`<button class="suggestion" type="button" role="option" data-id="${esc(person.id)}" data-spouse="${person.spouse}">${person.photo?`<img src="${esc(person.photo)}" alt="">`:`<span class="suggestion-initial"></span>`}<span>${esc(person.name)} (đời ${esc(person.generation)})</span></button>`).join(''):'<div class="suggestion-empty">Không tìm thấy người này.</div>';
+  let matches=findPeople(term);
+  familySuggestions.innerHTML=matches.length?matches.map(person=>`<button class="suggestion" type="button" role="option" data-id="${esc(person.id)}" data-spouse="${person.spouse}">${person.photo?`<img loading="lazy" src="${esc(person.photo)}" alt="">`:`<span class="suggestion-initial"></span>`}<span>${esc(person.name)} (đời ${esc(person.generation)})</span></button>`).join(''):'<div class="suggestion-empty">Không tìm thấy người này.</div>';
   familySuggestions.hidden=false;
   familySearch.setAttribute('aria-expanded','true')
 }
@@ -1046,6 +1059,8 @@ function goToPerson(id,isSpouse,name)  {
   cancelSearchFocus();
   fitActive=false;
   expandDaughterAncestors(id);
+  if(data.members.some(child=>child.gender==='female'&&(child.parents||[]).find(parent=>chartMembersById.has(parent))===id))
+    expandedDaughters.add(id);
   refreshChartDaughterVisibility();
   let selector=isSpouse?`[data-spouse-of="${CSS.escape(id)}"]`:`[data-person-id="${CSS.escape(id)}"]`;
   let card=document.querySelector(selector);
@@ -1135,6 +1150,11 @@ familySearch.addEventListener('keydown',event=>  {
     let first=familySuggestions.querySelector('.suggestion');
     if(first){event.preventDefault();first.click()}
   }
+});
+// Keep focus in the search box until a result is selected, so iOS
+// does not move the result list as the keyboard closes.
+familySuggestions.addEventListener('mousedown',event=> {
+  if(event.target.closest('.suggestion'))event.preventDefault();
 });
 familySuggestions.addEventListener('click',event=>  {
   let option=event.target.closest('.suggestion');
@@ -1301,10 +1321,10 @@ function setupKinshipSearch(slot)  {
   let onSearchChange=()=>  {
     kinshipSelections[slot]=null;
     updateKinshipResult();
-    let term=normalizeName(input.value);
+    let term=normalizeName(input.value).replace(/\s+/g,' ');
     if(!term){options.hidden=true;return}
-    let matches=searchablePeople().filter(person=>normalizeName(person.name).includes(term)).slice(0,8);
-    options.innerHTML=matches.length?matches.map(person=>`<button class="kinship-option" type="button" data-id="${esc(person.id)}" data-spouse="${person.spouse}">${person.photo?`<img src="${esc(person.photo)}" alt="">`:`<span class="suggestion-initial"></span>`}<span>${esc(person.name)} (đời ${esc(person.generation)})</span></button>`).join(''):'<div class="suggestion-empty">Không tìm thấy người này.</div>';
+    let matches=findPeople(term);
+    options.innerHTML=matches.length?matches.map(person=>`<button class="kinship-option" type="button" data-id="${esc(person.id)}" data-spouse="${person.spouse}">${person.photo?`<img loading="lazy" src="${esc(person.photo)}" alt="">`:`<span class="suggestion-initial"></span>`}<span>${esc(person.name)} (đời ${esc(person.generation)})</span></button>`).join(''):'<div class="suggestion-empty">Không tìm thấy người này.</div>';
     options.hidden=false
   };
   input.addEventListener('input',onSearchChange);
@@ -1849,8 +1869,7 @@ window.addEventListener('resize',()=>requestAnimationFrame(()=> {
 window.visualViewport?.addEventListener('resize',()=>{if(!pinchState&&!diagramPan?.moved)updateCanvasViewport()});
 async function fitInitialLayout() {
   if(document.fonts)await Promise.race([document.fonts.ready,new Promise(resolve=>setTimeout(resolve,300))]);
-  expandedDaughters.clear();
-  if(data.members?.length)refreshChartDaughterVisibility();
+  if(!fitActive)return;
   requestAnimationFrame(()=>requestAnimationFrame(()=> {
     if(!fitActive)return;
     positionFooterControls();
