@@ -478,11 +478,6 @@
       color:#edcf8a;
       font-size:12px
     }
-    .tree-scroll-dock { width:calc(100% + 36px); height:14px; margin-left:-18px; overflow-x:scroll; overflow-y:hidden; scrollbar-color:#d3ae4e #4a1118; scrollbar-width:auto; }
-    .tree-scroll-dock::-webkit-scrollbar { height:12px; }
-    .tree-scroll-dock::-webkit-scrollbar-track { background:#4a1118; }
-    .tree-scroll-dock::-webkit-scrollbar-thumb { border:3px solid #4a1118; border-radius:8px; background:#d3ae4e; }
-    .tree-scroll-dock[hidden] { display:block; visibility:hidden; pointer-events:none; }
     .tree-scroll-content { height:1px; }
     .fit-trigger {
       position:fixed;
@@ -676,7 +671,6 @@
       .ancestral-banner { width:100%; height:var(--banner-phone-landscape-height); }
       .canvas { padding:4px 12px 64px; }
       .footer { padding:4px 12px calc(4px + env(safe-area-inset-bottom)); font-size:10px; line-height:1.2; gap:2px; }
-      .tree-scroll-dock { width:calc(100% + 24px); margin-left:-12px; }
       .family-search,.kinship-trigger,.fit-trigger { bottom:var(--footer-height,32px); }
       .family-search.expanded { bottom:calc(var(--footer-height,32px) + 54px); }
     }
@@ -734,6 +728,14 @@
     }
     .search-clear[hidden],.family-search:not(.expanded) .search-clear { display:none; }
     .search-clear svg { display:block; flex:none; width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+    .canvas {
+      scrollbar-width:none!important;
+      -ms-overflow-style:none;
+      overflow-x:auto!important;
+      overscroll-behavior-x:contain;
+      -webkit-overflow-scrolling:touch;
+    }
+    .canvas::-webkit-scrollbar { display:none!important; width:0!important; height:0!important; }
     .viewer-warning { margin:16px; padding:16px; border:1px solid #e4b84f; border-radius:8px; color:#fff3ce; font:16px/1.5 Arial,sans-serif; }
   </style>
 </head>
@@ -792,8 +794,7 @@
       <p class="kinship-note">Vai vế mang tính tham khảo; cách gọi có thể tùy theo quy ước riêng của gia đình.</p>
     </section>
   </div>
-  <footer class="footer">
-    <div class="tree-scroll-dock" id="treeScrollDock" aria-label="Cuộn sơ đồ gia phả theo chiều ngang" hidden><div class="tree-scroll-content" id="treeScrollContent"></div></div>
+  <footer class="footer"></div>
     <span>Gia phả họ Dương · Lưu truyền cội nguồn, kết nối các thế hệ</span>
   </footer>
   <script>
@@ -1705,35 +1706,10 @@ function positionFooterControls() {
 positionFooterControls();
 if(dockFooter&&'ResizeObserver' in window)new ResizeObserver(positionFooterControls).observe(dockFooter);
 window.addEventListener('resize',positionFooterControls);
-const treeScrollDock=document.getElementById('treeScrollDock');
-const treeScrollContent=document.getElementById('treeScrollContent');
+const treeScrollDock=null;
+const treeScrollContent=null;
 let syncedDockPosition=0;
-function syncTreeScrollbar()  {
-  if(!canvas||!treeScrollDock||!treeScrollContent)return;
-  let contentWidth=Math.max(canvas.clientWidth,canvas.scrollWidth);
-  treeScrollContent.style.width=`${contentWidth}px`;
-  treeScrollDock.hidden=contentWidth<=canvas.clientWidth+1;
-  if(Math.abs(treeScrollDock.scrollLeft-canvas.scrollLeft)>1)  {
-    treeScrollDock.scrollLeft=canvas.scrollLeft;
-    syncedDockPosition=treeScrollDock.scrollLeft
-  }
-}
-if(canvas&&treeScrollDock)  {
-  canvas.addEventListener('scroll',syncTreeScrollbar,{passive:true});
-  treeScrollDock.addEventListener('scroll',()=>  {
-    if(Math.abs(treeScrollDock.scrollLeft-syncedDockPosition)<=1)return;
-    syncedDockPosition=treeScrollDock.scrollLeft;
-    if(Math.abs(canvas.scrollLeft-treeScrollDock.scrollLeft)>1)canvas.scrollLeft=treeScrollDock.scrollLeft
-  },{passive:true});
-  if('ResizeObserver' in window)  {
-    const scrollObserver=new ResizeObserver(syncTreeScrollbar);
-    scrollObserver.observe(canvas);
-    const treeForObserver=document.querySelector('.tree');
-    if(treeForObserver)scrollObserver.observe(treeForObserver)
-  }
-  window.addEventListener('load',syncTreeScrollbar);
-  requestAnimationFrame(syncTreeScrollbar)
-}
+function syncTreeScrollbar() { /* Horizontal navigation uses direct canvas dragging. */ }
 let diagramPan=null;
 let suppressDiagramClickUntil=0;
 let gestureFrame=0;
